@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Advanced Text Summarizer</title>
+    <style>
+        :root {
+            --primary: #2563eb;
+            --bg: #f9fafb;
+            --card: #ffffff;
+            --text: #1f2937;
+            --border: #e5e7eb;
+        }
+        * { box-sizing: border-box; margin:0; padding:0; }
+        body {
+            font-family: system-ui, -apple-system, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+            padding: 2rem;
+        }
+        .container {
+            max-width: 800px;
+            margin: auto;
+            background: var(--card);
+            border-radius: 12px;
+            box-shadow: 0 4px 6px -1px rgba(0,0,0,.1);
+            overflow: hidden;
+        }
+        header {
+            background: var(--primary);
+            color: white;
+            padding: 1.5rem;
+            text-align: center;
+        }
+        main { padding: 2rem; }
+        
+        textarea {
+            width: 100%;
+            min-height: 180px;
+            padding: 1rem;
+            border: 2px solid var(--border);
+            border-radius: 8px;
+            font-size: 1rem;
+            resize: vertical;
+            direction: auto; 
+        }
+
+        /* نیا فیچر: سلائیڈر کے لیے اسٹائل */
+        .settings {
+            margin-top: 1.5rem;
+            padding: 1rem;
+            background: #f3f4f6;
+            border-radius: 8px;
+        }
+        .settings label {
+            display: block;
+            margin-bottom: 0.5rem;
+            font-weight: 600;
+        }
+        .range-container {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+        }
+        input[type="range"] {
+            flex-grow: 1;
+            cursor: pointer;
+        }
+
+        .actions {
+            margin-top: 1.5rem;
+            display: flex;
+            gap: .75rem;
+            justify-content: flex-end;
+        }
+        button {
+            background: var(--primary);
+            color: white;
+            border: none;
+            padding: .65rem 1.25rem;
+            border-radius: 6px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background .2s;
+        }
+        button:hover { background: #1d4ed8; }
+        button:disabled { background: #93c5fd; cursor: not-allowed; }
+        
+        .summary {
+            margin-top: 2rem;
+            padding: 1.5rem;
+            background: #f0f9ff;
+            border-left: 4px solid var(--primary);
+            border-right: 4px solid var(--primary);
+            border-radius: 6px;
+            display: none;
+            direction: auto;
+        }
+        .summary.show { display: block; }
+        .summary h3 { margin-bottom: .5rem; color: var(--primary); }
+        footer {
+            text-align: center;
+            padding: 1rem;
+            font-size: .875rem;
+            color: #6b7280;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>Text Summarizer</h1>
+            <p>English & Urdu Support with Adjustable Length</p>
+        </header>
+
+        <main>
+            <textarea id="inputText" placeholder="Enter text here / یہاں تحریر لکھیں..."></textarea>
+
+            <!-- خلاصہ کتنا مختصر ہو - سلائیڈر -->
+            <div class="settings">
+                <label>Summary Length / خلاصہ کی لمبائی: <span id="ratioVal">30</span>%</label>
+                <div class="range-container">
+                    <span>Short</span>
+                    <input type="range" id="summaryRatio" min="10" max="50" value="30">
+                    <span>Long</span>
+                </div>
+            </div>
+
+            <div class="actions">
+                <button id="clearBtn">Clear / صاف کریں</button>
+                <button id="summarizeBtn">Summarize / خلاصہ کریں</button>
+            </div>
+
+            <div id="summaryBox" class="summary">
+                <h3>Summary / خلاصہ</h3>
+                <p id="summaryText"></p>
+            </div>
+        </main>
+
+        <footer>
+            Built with vanilla HTML, CSS &amp; JS. All original logic preserved.
+        </footer>
+    </div>
+
+    <script>
+        const inputEl      = document.getElementById('inputText');
+        const summarizeBtn = document.getElementById('summarizeBtn');
+        const clearBtn     = document.getElementById('clearBtn');
+        const summaryBox   = document.getElementById('summaryBox');
+        const summaryText  = document.getElementById('summaryText');
+        const ratioInput   = document.getElementById('summaryRatio');
+        const ratioValDisplay = document.getElementById('ratioVal');
+
+        // سلائیڈر کی ویلیو دکھانے کے لیے
+        ratioInput.addEventListener('input', (e) => {
+            ratioValDisplay.textContent = e.target.value;
+        });
+
+        const stopWords = new Set([
+            'a','an','and','are','as','at','be','by','for','from','has','he',
+            'in','is','it','its','of','on','that','the','to','was','will','with',
+            'ہے', 'ہیں', 'کا', 'کی', 'کے', 'کو', 'نے', 'سے', 'میں', 'پر', 'اور', 'تھا', 'تھی', 'تھے', 'کہ'
+        ]);
+
+        function tokenize(text) {
+            return text.toLowerCase()
+                       .replace(/[^\w\s\u0600-\u06FF]/g, '')
+                       .split(/\s+/)
+                       .filter(w => w && !stopWords.has(w));
+        }
+
+        function scoreSentences(sentences, wordFreq) {
+            return sentences.map(s => {
+                const words = tokenize(s);
+                const score = words.reduce((sum, w) => sum + (wordFreq[w] || 0), 0);
+                return { text: s, score: words.length ? score / words.length : 0 };
+            });
+        }
+
+        function summarize(text, ratio) {
+            if (!text.trim()) return '';
+
+            const sentences = text.match(/[^\.۔!?]+[\.۔!?]+/g) || [text];
+            if (sentences.length <= 1) return text.trim();
+
+            const words = tokenize(text);
+            const wordFreq = {};
+            words.forEach(w => wordFreq[w] = (wordFreq[w] || 0) + 1);
+
+            const scored = scoreSentences(sentences, wordFreq);
+            scored.sort((a,b) => b.score - a.score);
+
+            // اب یہ ratio صارف کے سلائیڈر سے آئے گی
+            const topCount = Math.max(1, Math.ceil(sentences.length * (ratio / 100)));
+            const selected = scored.slice(0, topCount);
+
+            const orderMap = new Map(sentences.map((s,i) => [s,i]));
+            selected.sort((a,b) => orderMap.get(a.text) - orderMap.get(b.text));
+
+            return selected.map(s => s.text.trim()).join(' ');
+        }
+
+        summarizeBtn.addEventListener('click', () => {
+            const raw = inputEl.value.trim();
+            if (!raw) return;
+
+            summarizeBtn.disabled = true;
+            summarizeBtn.textContent = 'Processing...';
+
+            setTimeout(() => {
+                const ratio = parseInt(ratioInput.value); // سلائیڈر سے ویلیو لینا
+                const result = summarize(raw, ratio);
+                summaryText.textContent = result || 'No summary generated.';
+                summaryBox.classList.add('show');
+                summarizeBtn.disabled = false;
+                summarizeBtn.textContent = 'Summarize / خلاصہ کریں';
+            }, 300);
+        });
+
+        clearBtn.addEventListener('click', () => {
+            inputEl.value = '';
+            summaryBox.classList.remove('show');
+            inputEl.focus();
+        });
+
+        inputEl.addEventListener('keydown', e => {
+            if (e.key === 'Enter' && e.shiftKey) {
+                e.preventDefault();
+                summarizeBtn.click();
+            }
+        });
+    </script>
+</body>
+</html>
